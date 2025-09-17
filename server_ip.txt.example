@@ -1,0 +1,3 @@
+# Example server IP file
+# Place the Minecraft server IP or hostname on the first non-empty, non-# line
+mc.example.com or xx.xx.xx.xx

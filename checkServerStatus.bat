@@ -25,23 +25,28 @@ if not defined SERVER_IP (
     set "TS=%DATE% %TIME%"
     echo !TS! - !ERRMSG!>>error_log.txt
     echo !ERRMSG!
-    REM Wait the same interval as normal before retrying
-    ping -n 901 127.0.0.1 >nul
-    goto loop
+    REM Exit script instead of looping
+    exit /b 1
 )
 
-REM Extract only players and ping from mcstatus output
+REM Fix: Use delayed expansion for both PLAYERS and PING
 set "PLAYERS="
 set "PING="
+set "FOUND_LINE=0"
 for /f "delims=" %%b in ('python -m mcstatus %SERVER_IP%') do (
-    echo %%b | findstr /b "players:" >nul && set "PLAYERS=%%b"
-    echo %%b | findstr /b "ping:" >nul && set "PING=%%b"
+    set "FOUND_LINE=1"
+    echo %%b | findstr /b "players:" >nul && set "PLAYERS=!PLAYERS! %%b"
+    echo %%b | findstr /b "ping:" >nul && set "PING=!PING! %%b"
+)
+if !FOUND_LINE! == 0 (
+    set "PLAYERS="
+    set "PING="
 )
 
 if "!PLAYERS!"=="" (
-    set "MESSAGE_CONTENT=Server Status: Offline"
+    set "MESSAGE_CONTENT=Offline"
 ) else (
-    set "MESSAGE_CONTENT=Server Status: Online\n!PLAYERS!\n!PING!"
+    set "MESSAGE_CONTENT=Online"
 )
 
 REM Read previous players content from file
@@ -67,6 +72,7 @@ set /a MODULO=(%COUNTER% %% %SEND_EVERY%)
 
 REM Compare and send webhook if PLAYERS changed OR if counter reached the send interval
 if not "!PLAYERS!"=="!PREV_PLAYERS!" (
+    echo !PLAYERS!>last_players.txt
     call :send_payload write_last
 ) else if "%MODULO%"=="0" (
     call :send_payload no_write
@@ -77,56 +83,51 @@ if not "!PLAYERS!"=="!PREV_PLAYERS!" (
 echo !MESSAGE_CONTENT!
 
 REM Wait for 15 minutes (900 seconds)
-ping -n 901 127.0.0.1 >nul
+ping -n 5 127.0.0.1 >nul
 
 goto loop
 
 :send_payload
 rem %1 = write_last|no_write
 del payload.json >nul 2>nul
-echo {>payload.json
-echo   "embeds": [>>payload.json
-echo     {>>payload.json
-echo       "title": "Server Status",>>payload.json
-echo       "description": "**!MESSAGE_CONTENT!**",>>payload.json
-echo       "color": 65280>>payload.json
-echo     }>>payload.json
-echo   ]>>payload.json
-echo }>>payload.json
-
 if defined PLAYERS (
     set "DETAILS=!PLAYERS!\n!PING!"
 )
 if defined DETAILS (
-    >payload.json (
-        echo {
-        echo   "embeds": [
-        echo     {
-        echo       "title": "Server Status",
-        echo       "description": "**!MESSAGE_CONTENT!**",
-        echo       "color": 65280,
-        echo       "fields": [
-        echo         {
-        echo           "name": "Details",
-        echo           "value": "!DETAILS!"
-        echo         }
-        echo       ]
-        echo     }
-        echo   ]
-        echo }
-    )
+    echo {>payload.json
+    echo   "embeds": [>>payload.json
+    echo     {>>payload.json
+    echo       "title": "Server Status",>>payload.json
+    echo       "description": "**!MESSAGE_CONTENT!**",>>payload.json
+    echo       "color": 65280,>>payload.json
+    echo       "fields": [>>payload.json
+    echo         {>>payload.json
+    echo           "name": "Details",>>payload.json
+    echo           "value": "!DETAILS!" >>payload.json
+    echo         }>>payload.json
+    echo       ]>>payload.json
+    echo     }>>payload.json
+    echo   ]>>payload.json
+    echo }>>payload.json
+) else (
+    echo {>payload.json
+    echo   "embeds": [>>payload.json
+    echo     {>>payload.json
+    echo       "title": "Server Status",>>payload.json
+    echo       "description": "**!MESSAGE_CONTENT!**",>>payload.json
+    echo       "color": 16711680>>payload.json
+    echo     }>>payload.json
+    echo   ]>>payload.json
+    echo }>>payload.json
 )
+
+
 
 rem Send to each webhook listed in webhook_urls.txt (ignore lines starting with #).
 rem If the file doesn't exist or contains no valid URLs, log an error to error_log.txt
 set "SENT_ANY=0"
 if exist webhook_urls.txt (
-    for /f "usebackq delims=" %%U in ('findstr /b /v "#" webhook_urls.txt') do (
-        if not "%%U"=="" (
-            curl -s -o nul -w "%%{http_code}" -H "Content-Type: application/json" -X POST -d @payload.json "%%U" >nul 2>nul
-            set "SENT_ANY=1"
-        )
-    )
+    for /f "delims=" %%U in ('findstr /b /v "#" webhook_urls.txt') do call send_webhook.bat "%%U"
 )
 if "%SENT_ANY%"=="0" (
     rem No webhook URLs found; log an error and skip sending
@@ -136,7 +137,7 @@ if "%SENT_ANY%"=="0" (
     echo !ERRMSG!
     del payload.json >nul 2>nul
     set "DETAILS="
-    goto :eof
+    goto loop
 )
 del payload.json
 
@@ -148,4 +149,5 @@ if "%~1"=="write_last" (
 )
 
 set "DETAILS="
-goto :eof
+goto loop
+

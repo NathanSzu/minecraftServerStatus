@@ -1,0 +1,3 @@
+# Example webhook URLs file
+# Place one Discord webhook URL per line, ignoring lines starting with #
+https://discord.com/api/webhooks/your_webhook_id/your_webhook_token
