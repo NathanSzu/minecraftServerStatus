@@ -83,7 +83,7 @@ if not "!PLAYERS!"=="!PREV_PLAYERS!" (
 echo !MESSAGE_CONTENT!
 
 REM Wait for 15 minutes (900 seconds)
-ping -n 5 127.0.0.1 >nul
+ping -n 901 127.0.0.1 >nul
 
 goto loop
 
